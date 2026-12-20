@@ -1,0 +1,8 @@
+.env
+workspace/*
+!workspace/.gitkeep
+__pycache__/
+.venv/
+node_modules/
+.next/
+evals/results/
