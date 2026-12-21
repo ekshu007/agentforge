@@ -15,6 +15,15 @@ def _fmt(name: str, code: str) -> str:
     return f"\n### {name}\n{FENCE}python\n{code}\n{FENCE}\n"
 
 
+def _current_code(plan) -> str:
+    out = ""
+    for f in plan.files:
+        p = settings.WORKSPACE_DIR / f.path
+        if p.exists():
+            out += _fmt(f.path, p.read_text())
+    return out
+
+
 async def coder(state: AgentState) -> dict:
     all_tools = await get_fs_tools()
     tools = [t for t in all_tools if t.name == "write_file"]  # one tool = no wandering
@@ -24,22 +33,24 @@ async def coder(state: AgentState) -> dict:
     plan = state["plan"]
     plan_text = "\n".join(f"- {f.path}: {f.purpose}" for f in plan.files)
 
-    # on a retry: show the previous code and the pytest failures
     feedback = ""
     if state.get("test_results") and not state.get("tests_passed", False):
-        previous = ""
-        for f in plan.files:
-            p = settings.WORKSPACE_DIR / f.path
-            if p.exists():
-                previous += _fmt(f.path, p.read_text())
         feedback = (
             "\n\nPREVIOUS ATTEMPT FAILED. Current code:\n"
-            f"{previous}\n"
+            f"{_current_code(plan)}\n"
             f"pytest output:\n{FENCE}\n{state['test_results']}\n{FENCE}\n"
             "Read the errors carefully. Decide whether the bug is in the app or in the tests, "
             "and fix it. Keep everything that already works.\n"
         )
         print(f"[coder] retrying with test feedback (attempt {state['iteration'] + 1})")
+    elif state.get("tests_passed") and state.get("review_approved") is False:
+        feedback = (
+            "\n\nTESTS PASS BUT THE REVIEWER REJECTED THE CODE. Current code:\n"
+            f"{_current_code(plan)}\n"
+            f"Reviewer notes:\n{state.get('review_notes', '')}\n"
+            "Address every note. Keep the tests passing.\n"
+        )
+        print(f"[coder] revising per reviewer notes (attempt {state['iteration'] + 1})")
 
     written_so_far: dict[str, str] = {}
 
