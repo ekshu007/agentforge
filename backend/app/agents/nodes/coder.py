@@ -1,5 +1,6 @@
-from pathlib import Path
+﻿from pathlib import Path
 from langchain.agents import create_agent
+from langgraph.errors import GraphRecursionError
 
 from app.agents.llm import get_llm
 from app.agents.state import AgentState
@@ -7,16 +8,38 @@ from app.config import settings
 from app.tools.mcp_client import get_fs_tools
 
 PROMPT = (Path(__file__).parent.parent / "prompts" / "coder.md").read_text()
-FENCE = "`" * 3  # markdown code fence, built this way to avoid copy-paste issues
+FENCE = "`" * 3
+
+
+def _fmt(name: str, code: str) -> str:
+    return f"\n### {name}\n{FENCE}python\n{code}\n{FENCE}\n"
 
 
 async def coder(state: AgentState) -> dict:
-    tools = await get_fs_tools()
+    all_tools = await get_fs_tools()
+    tools = [t for t in all_tools if t.name == "write_file"]  # one tool = no wandering
     agent = create_agent(get_llm(), tools, system_prompt=PROMPT)
 
     ws = settings.WORKSPACE_DIR.as_posix()
     plan = state["plan"]
     plan_text = "\n".join(f"- {f.path}: {f.purpose}" for f in plan.files)
+
+    # on a retry: show the previous code and the pytest failures
+    feedback = ""
+    if state.get("test_results") and not state.get("tests_passed", False):
+        previous = ""
+        for f in plan.files:
+            p = settings.WORKSPACE_DIR / f.path
+            if p.exists():
+                previous += _fmt(f.path, p.read_text())
+        feedback = (
+            "\n\nPREVIOUS ATTEMPT FAILED. Current code:\n"
+            f"{previous}\n"
+            f"pytest output:\n{FENCE}\n{state['test_results']}\n{FENCE}\n"
+            "Read the errors carefully. Decide whether the bug is in the app or in the tests, "
+            "and fix it. Keep everything that already works.\n"
+        )
+        print(f"[coder] retrying with test feedback (attempt {state['iteration'] + 1})")
 
     written_so_far: dict[str, str] = {}
 
@@ -24,32 +47,34 @@ async def coder(state: AgentState) -> dict:
         target = f"{ws}/{f.path}"
         print(f"[coder] writing {f.path} ...")
 
-        # give this file the code of every file already written
         context = ""
         if written_so_far:
             context = (
-                "\n\nFiles already written. Your file MUST match these exactly "
+                "\n\nFiles already written in this attempt. Your file MUST match these exactly "
                 "(same routes, field names, request/response shapes, status codes):\n"
             )
             for name, code in written_so_far.items():
-                context += f"\n### {name}\n{FENCE}python\n{code}\n{FENCE}\n"
+                context += _fmt(name, code)
 
-        await agent.ainvoke(
-            {"messages": [{
-                "role": "user",
-                "content": (
-                    f"Project spec:\n{state['spec']}\n\n"
-                    f"Full plan:\n{plan_text}"
-                    f"{context}\n\n"
-                    f"Now write ONLY this file: {f.path}\n"
-                    f"Purpose: {f.purpose}\n"
-                    f"Use write_file with path exactly: {target}"
-                ),
-            }]},
-            config={"recursion_limit": 10},
-        )
+        try:
+            await agent.ainvoke(
+                {"messages": [{
+                    "role": "user",
+                    "content": (
+                        f"Project spec:\n{state['spec']}\n\n"
+                        f"Full plan:\n{plan_text}"
+                        f"{feedback}"
+                        f"{context}\n\n"
+                        f"Now write ONLY this file: {f.path}\n"
+                        f"Purpose: {f.purpose}\n"
+                        f"Use write_file with path exactly: {target}"
+                    ),
+                }]},
+                config={"recursion_limit": 15},
+            )
+        except GraphRecursionError:
+            print(f"[coder] agent looped while writing {f.path}; continuing with what's on disk")
 
-        # read back what was actually written so the next file can see it
         p = settings.WORKSPACE_DIR / f.path
         if p.exists():
             written_so_far[f.path] = p.read_text()

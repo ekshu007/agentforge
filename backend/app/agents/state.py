@@ -1,4 +1,4 @@
-from typing import TypedDict, NotRequired
+﻿from typing import TypedDict, NotRequired
 from pydantic import BaseModel, Field
 
 
@@ -12,9 +12,12 @@ class Plan(BaseModel):
 
 
 class AgentState(TypedDict):
-    spec: str                          # required: the task
-    iteration: int                     # retry counter
-    plan: NotRequired[Plan]            # set by Planner
-    files: NotRequired[list[str]]      # set by Coder
-    test_results: NotRequired[str]     # Day 2: Tester
-    review_notes: NotRequired[str]     # Day 2: Reviewer
+    spec: str
+    iteration: int
+    plan: NotRequired[Plan]
+    files: NotRequired[list[str]]
+    test_results: NotRequired[str]
+    tests_passed: NotRequired[bool]
+    review_notes: NotRequired[str]
+    review_approved: NotRequired[bool]
+    human_approved: NotRequired[bool]

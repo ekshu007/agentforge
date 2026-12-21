@@ -16,11 +16,12 @@ async def run(spec_path: str):
 
     result = await graph.ainvoke({"spec": spec, "iteration": 0})
 
-    print("\n=== PLAN ===")
-    for f in result["plan"].files:
-        print(f"- {f.path}: {f.purpose}")
-    print("\n=== FILES WRITTEN ===")
-    print(result["files"])
+    print("\n=== RESULT ===")
+    print(f"attempts:     {result['iteration']}")
+    print(f"tests passed: {result.get('tests_passed', False)}")
+    print(f"files:        {result['files']}")
+    print("\n=== LAST TEST OUTPUT (tail) ===")
+    print(result.get("test_results", "")[-800:])
 
 
 if __name__ == "__main__":
