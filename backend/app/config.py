@@ -12,5 +12,9 @@ class Settings(BaseSettings):
     WORKSPACE_DIR: Path = ROOT / "workspace"
     DATABASE_URL: str = "postgresql+asyncpg://agentforge:agentforge@127.0.0.1:5433/agentforge"
 
+    JWT_SECRET: str  # required: set in .env
+    JWT_EXPIRE_MINUTES: int = 720
+    CORS_ORIGINS: list[str] = ["http://localhost:3000"]
+
 
 settings = Settings()

@@ -1,12 +1,13 @@
-﻿from fastapi import APIRouter, HTTPException
+﻿from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
 
+from app.api.deps import get_current_user
 from app.core.runner import launch_resume, launch_run
 from app.db.models import Run, Step
 from app.db.session import SessionLocal
 
-router = APIRouter(prefix="/runs", tags=["runs"])
+router = APIRouter(prefix="/runs", tags=["runs"], dependencies=[Depends(get_current_user)])
 ACTIVE = ("running", "awaiting_approval")
 
 
@@ -24,7 +25,7 @@ async def create_run(body: RunCreate):
         busy = (await db.execute(select(Run).where(Run.status.in_(ACTIVE)))).scalars().first()
         if busy:
             # one shared workspace and one GPU: one run at a time
-            raise HTTPException(409, f"Run {busy.id} is still {busy.status}")
+            raise HTTPException(409, f"Run {busy.id[:8]} is still {busy.status}")
         run = Run(spec=body.spec, status="running")
         db.add(run)
         await db.commit()

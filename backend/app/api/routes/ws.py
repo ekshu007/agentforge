@@ -2,6 +2,7 @@
 from sqlalchemy import select
 
 from app.core.events import bus
+from app.core.security import decode_access_token
 from app.db.models import Run, Step
 from app.db.session import SessionLocal
 
@@ -9,7 +10,10 @@ router = APIRouter()
 
 
 @router.websocket("/ws/runs/{run_id}")
-async def run_events(ws: WebSocket, run_id: str):
+async def run_events(ws: WebSocket, run_id: str, token: str | None = None):
+    if not token or not decode_access_token(token):
+        await ws.close(code=1008)  # policy violation: not logged in
+        return
     await ws.accept()
     q = bus.subscribe(run_id)
     try:

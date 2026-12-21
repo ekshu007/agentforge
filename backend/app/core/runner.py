@@ -11,12 +11,22 @@ from app.db.session import SessionLocal
 
 _tasks: set[asyncio.Task] = set()
 RESULT_KEYS = ("iteration", "tests_passed", "review_approved", "review_notes", "human_approved", "files")
+MAX_FILE_CHARS = 20000
 
 
 def _clean_workspace() -> None:
     for p in settings.WORKSPACE_DIR.iterdir():
         if p.is_file() and p.name != ".gitkeep":
             p.unlink()
+
+
+def _read_files(names: list[str]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for name in names:
+        p = settings.WORKSPACE_DIR / name
+        if p.is_file():
+            out[name] = p.read_text(encoding="utf-8", errors="replace")[:MAX_FILE_CHARS]
+    return out
 
 
 async def _record(run_id: str, node: str, data: dict) -> None:
@@ -47,7 +57,10 @@ async def _stream(run_id: str, graph_input) -> None:
                 await _record(run_id, "human_approval", {"waiting": True, **update[0].value})
                 await _set_status(run_id, "awaiting_approval")
                 return
-            await _record(run_id, node, update or {})
+            data = dict(update or {})
+            if node == "coder":
+                data["contents"] = _read_files(data.get("files", []))
+            await _record(run_id, node, data)
 
     state = (await graph.aget_state(config)).values
     result = {k: state.get(k) for k in RESULT_KEYS}

@@ -7,9 +7,11 @@ from app.config import ROOT
 load_dotenv(ROOT / ".env")  # LangSmith vars before LangChain loads
 
 from fastapi import FastAPI  # noqa: E402
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from sqlalchemy import update  # noqa: E402
 
-from app.api.routes import runs, ws  # noqa: E402
+from app.api.routes import auth, runs, ws  # noqa: E402
+from app.config import settings  # noqa: E402
 from app.db import models  # noqa: E402,F401  (registers tables)
 from app.db.models import Run  # noqa: E402
 from app.db.session import Base, SessionLocal, engine  # noqa: E402
@@ -32,6 +34,14 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="AgentForge", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.CORS_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+app.include_router(auth.router)
 app.include_router(runs.router)
 app.include_router(ws.router)
 
