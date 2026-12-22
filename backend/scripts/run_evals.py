@@ -67,14 +67,17 @@ async def run_one(path: Path) -> dict:
 
 def summarize(rows: list[dict]) -> dict:
     n = len(rows)
-    ok = [r for r in rows if r["tests_passed"]]
+    done = [r for r in rows if not r["error"]]  # runs that finished without crashing
+    ok = [r for r in done if r["tests_passed"]]
     return {
         "specs": n,
+        "crashed": n - len(done),
         "tests_pass_rate": round(len(ok) / n * 100) if n else 0,
+        "tests_passed": len(ok),
         "first_attempt_passes": sum(1 for r in ok if r["attempts"] == 1),
         "fixed_by_retry": sum(1 for r in ok if r["attempts"] > 1),
-        "reviewer_approved": sum(1 for r in rows if r["review_approved"]),
-        "avg_attempts": round(sum(r["attempts"] for r in rows) / n, 2) if n else 0,
+        "reviewer_approved": sum(1 for r in done if r["review_approved"]),
+        "avg_attempts": round(sum(r["attempts"] for r in done) / len(done), 2) if done else 0,
         "avg_minutes": round(sum(r["seconds"] for r in rows) / n / 60, 1) if n else 0,
     }
 
@@ -85,19 +88,21 @@ def to_markdown(rows: list[dict], s: dict) -> str:
         "",
         f"Model: {settings.OLLAMA_MODEL} ({settings.LLM_PROVIDER}) - {s['specs']} specs",
         "",
-        f"- Tests pass rate: **{s['tests_pass_rate']}%**",
+        f"- Tests pass rate: **{s['tests_pass_rate']}%** ({s['tests_passed']} / {s['specs']})",
         f"- Passed on first attempt: {s['first_attempt_passes']} - fixed by retry loop: {s['fixed_by_retry']}",
         f"- Reviewer approved: {s['reviewer_approved']} / {s['specs']}",
-        f"- Average attempts: {s['avg_attempts']} - average time per spec: {s['avg_minutes']} min",
+        f"- Crashed runs: {s['crashed']}",
+        f"- Average attempts (completed runs): {s['avg_attempts']} - average time per spec: {s['avg_minutes']} min",
         "",
-        "| Spec | Tests pass | Attempts | Passed | Failed | Errors | Reviewer | Minutes |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Spec | Tests pass | Attempts | Passed | Failed | Errors | Reviewer | Minutes | Crash |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for r in rows:
+        crash = (r["error"] or "").split("(")[0]
         lines.append(
             f"| {r['spec']} | {'yes' if r['tests_passed'] else 'no'} | {r['attempts']} | {r['passed']} | "
             f"{r['failed']} | {r['errors']} | {'approved' if r['review_approved'] else 'rejected'} | "
-            f"{round(r['seconds'] / 60, 1)} |"
+            f"{round(r['seconds'] / 60, 1)} | {crash} |"
         )
     return "\n".join(lines) + "\n"
 
@@ -114,9 +119,11 @@ async def main(only: list[str]) -> None:
         print(f"\n===== [{i}/{len(specs)}] {path.stem} =====")
         row = await run_one(path)
         rows.append(row)
-        print(f"-> tests_passed={row['tests_passed']} attempts={row['attempts']} "
-              f"reviewer={'approved' if row['review_approved'] else 'rejected'} {row['seconds']}s")
-        # save after every spec so a crash halfway keeps what finished
+        status = f"CRASH {row['error']}" if row["error"] else (
+            f"tests_passed={row['tests_passed']} attempts={row['attempts']} "
+            f"reviewer={'approved' if row['review_approved'] else 'rejected'}"
+        )
+        print(f"-> {status} {row['seconds']}s")
         s = summarize(rows)
         (RESULTS / f"eval_{stamp}.json").write_text(json.dumps({"summary": s, "runs": rows}, indent=2))
         (RESULTS / f"eval_{stamp}.md").write_text(to_markdown(rows, s), encoding="utf-8")

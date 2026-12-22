@@ -2,8 +2,8 @@
 from pydantic import BaseModel, Field
 from langchain_core.messages import SystemMessage, HumanMessage
 
-from app.agents.llm import get_llm
 from app.agents.state import AgentState
+from app.agents.structured import invoke_structured
 from app.config import settings
 
 PROMPT = (Path(__file__).parent.parent / "prompts" / "reviewer.md").read_text()
@@ -22,10 +22,15 @@ def reviewer(state: AgentState) -> dict:
         if p.exists():
             code += f"\n### {f.path}\n{FENCE}python\n{p.read_text()}\n{FENCE}\n"
 
-    llm = get_llm().with_structured_output(Review)
-    review = llm.invoke([
+    messages = [
         SystemMessage(content=PROMPT),
         HumanMessage(content=f"Spec:\n{state['spec']}\n\nCode:\n{code}"),
-    ])
+    ]
+    try:
+        review = invoke_structured(Review, messages, num_predict=1024)
+    except Exception as e:
+        print(f"[reviewer] structured output failed ({type(e).__name__}); marking as not approved")
+        review = Review(approved=False, notes="Reviewer output could not be parsed; not approved.")
+
     print(f"[reviewer] approved={review.approved} {review.notes[:150]}")
     return {"review_approved": review.approved, "review_notes": review.notes}
